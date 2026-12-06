@@ -1,14 +1,19 @@
 const configuredApi = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-
-/**
- * When VITE_API_BASE_URL is not set (Vercel deployment mode):
- * - API URLs remain relative (e.g., /api/auth/login)
- * - Vercel's /api/* rewrite in vercel.json proxies them to the backend
- * - This is the intended behavior and requires no warning
- */
+const renderBackendOrigin = "https://clipforge-backend-rcf7.onrender.com";
 
 export function apiUrl(path: string): string {
-  if (!configuredApi || /^https?:\/\//i.test(path)) return path;
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      const url = new URL(path);
+      if (url.origin === renderBackendOrigin && url.pathname.startsWith("/media/")) {
+        return `${url.pathname}${url.search}${url.hash}`;
+      }
+    } catch {
+      return path;
+    }
+    return path;
+  }
+  if (!configuredApi) return path;
   return `${configuredApi}${path}`;
 }
 

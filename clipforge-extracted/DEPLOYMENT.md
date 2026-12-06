@@ -1,331 +1,37 @@
-# ClipForge deployment guide
+# ClipForge production deployment settings
 
-## Short answer: when to deploy
+## Vercel
 
-Deploy in three stages:
+Root Directory: `clipforge-extracted/frontend`
+Framework: Vite
+Install: `npm install`
+Build: `npm run build`
+Output: `dist`
 
-1. **Now — local single-user deployment.** The current build is ready for local use and private testing. Keep `USER_PLAN=free`, `PRIVACY_MODE=true`, and `ALLOW_OFFICIAL_APIS=false` while testing.
-2. **After acceptance testing — private LAN deployment.** Share it only with trusted users on the same network or through a private VPN. Confirm uploads, transcription, rendering, downloads, storage, and cleanup work end-to-end.
-3. **Only after security work — public deployment.** Authentication, secure sessions, CSRF checks, and per-user project scope are now included, but public multi-user operation still needs production hardening.
+Keep `VITE_API_BASE_URL` unset. Use same-origin relative `/api/*` and `/media/*` requests. `frontend/vercel.json` must send both paths to `https://clipforge-backend-rcf7.onrender.com` before the SPA catch-all.
 
-The Pro plan is a catalog/entitlement architecture. Razorpay is now available as an optional provider, but it remains disabled with `PAYMENT_PROVIDER=none` until you deliberately configure server variables.
+## Render
 
-## Option A: local deployment on one computer
-
-### 1. Install prerequisites
-
-- Python 3.11 or newer
-- Node.js 18 or newer
-- FFmpeg on PATH (recommended; `imageio-ffmpeg` is also included as a local fallback)
-- At least 4 GB RAM; more is recommended for local Whisper transcription
-
-### 2. Unpack and configure
+Set the backend working directory to `clipforge-extracted/backend`, install `requirements.txt`, and start:
 
 ```bash
-unzip ClipForge-AI-Full.zip
-cd viral-clip-generator
-cp backend/.env.example backend/.env
+uvicorn app.main:app --host 0.0.0.0 --port $PORT
 ```
 
-Edit `backend/.env` for the machine. Safe zero-cost defaults are:
+Required environment:
 
 ```env
-USER_PLAN=free
-FREE_MODE=true
+ENVIRONMENT=production
+AUTH_REQUIRED=true
+SESSION_COOKIE_SECURE=true
+SESSION_COOKIE_SAMESITE=lax
+FRONTEND_ORIGIN=https://clipforge-extracted.vercel.app
+PUBLIC_API_URL=https://clipforge-backend-rcf7.onrender.com
 LOCAL_AI=true
 ALLOW_CLOUD_AI=false
 PRIVACY_MODE=true
-ALLOW_OFFICIAL_APIS=false
-MAX_CLIPS=10
-MAX_VIDEO_DURATION=1800
-MAX_FILE_SIZE_MB=1000
-MAX_STORAGE_GB=20
 ```
 
-`MAX_CLIPS` is the Free daily/project cap and is reflected by `GET /api/plans`. The default Free plan also allows 2 processing jobs per day (`FREE_PLAN_VIDEOS=2`). Lower these on a small computer.
+72% is the `creating_clips` stage, where FFmpeg renders clips sequentially. It is not success. Inspect `project.status`, `project.error`, Render logs, FFmpeg availability, memory, and persistent storage. The backend supports transcription, scene/highlight detection, FFmpeg clip rendering, ASS/SRT captions, thumbnails, local content packs, and SEO analysis. Configure a persistent disk and `STORAGE_ROOT` for production media/database durability.
 
-### 3. Install and start the API
-
-```bash
-cd backend
-python -m venv .venv
-
-# macOS/Linux
-source .venv/bin/activate
-
-# Windows PowerShell
-# .venv\\Scripts\\Activate.ps1
-
-pip install -r requirements.txt
-PYTHONPATH=. uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1
-```
-
-For a first smoke test without the optional Whisper dependency:
-
-```bash
-pip install -r requirements-minimal.txt
-```
-
-The minimal installation will honestly report that local transcription is unavailable; it does not invent captions. The full installation may download the configured open-source Whisper model the first time you upload a video.
-
-Check the API:
-
-```bash
-curl http://127.0.0.1:8001/api/system/status
-curl http://127.0.0.1:8001/api/usage
-```
-
-### 4. Start the frontend for local use
-
-In another terminal:
-
-```bash
-cd frontend
-npm install
-npm run dev -- --host 127.0.0.1
-```
-
-Open `http://127.0.0.1:5173`.
-
-The Vite development server proxies `/api` and `/media` to the API. This is the simplest local deployment, but it is a development server and should not be exposed publicly.
-
-The repository also includes:
-
-```bash
-./run-backend.sh
-./run-frontend.sh
-```
-
-## Option B: private LAN deployment
-
-Use this only for trusted devices on the same network.
-
-Start the API on the host machine:
-
-```bash
-cd backend
-source .venv/bin/activate
-PYTHONPATH=. uvicorn app.main:app --host 0.0.0.0 --port 8001 --workers 1
-```
-
-Start Vite with its existing host-allow configuration:
-
-```bash
-cd frontend
-npm run dev -- --host 0.0.0.0
-```
-
-Find the host's LAN address, for example `192.168.1.20`, and open:
-
-```text
-http://192.168.1.20:5173
-```
-
-Do not forward ports from the router. Keep Privacy Mode on and leave official social APIs disabled until their OAuth setup has been reviewed.
-
-## Option C: Vercel frontend + separate FastAPI API
-
-Vercel can host the Vite frontend, but it cannot run this long-running FFmpeg/SQLite/Whisper backend as a static frontend deployment. Deploy the backend separately on a persistent Python host or Render.
-
-### Vercel project settings
-
-Use one deployment layout only:
-
-- Import this repository and set Vercel **Root Directory** to `clipforge-extracted/frontend`.
-- Framework Preset: **Vite**
-- Install Command: `npm install`
-- Build Command: `npm run build`
-- Output Directory: `dist`
-
-The included `frontend/vercel.json` handles SPA routes and automatically proxies `/api/*` requests to your backend.
-
-### Environment variables
-
-**Do NOT set `VITE_API_BASE_URL` in Vercel.**
-
-Leave it completely unset. The `vercel.json` rewrite rule in `clipforge-extracted/frontend/vercel.json` handles all `/api/*` proxying automatically:
-
-```json
-{
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "https://clipforge-backend.onrender.com/api/$1"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
-    }
-  ]
-}
-```
-
-Replace `https://clipforge-backend.onrender.com` with your actual backend URL.
-
-### Backend environment variables
-
-Set these on the backend host (e.g., Render):
-
-```env
-FRONTEND_ORIGIN=https://your-project.vercel.app
-PUBLIC_API_URL=https://clipforge-backend.onrender.com
-SESSION_COOKIE_SECURE=true
-AUTH_REQUIRED=true
-```
-
-### How the proxy works
-
-1. The frontend is deployed as a static Vite build on Vercel.
-2. The frontend JavaScript uses relative API paths like `/api/auth/login`.
-3. Vercel's `vercel.json` rewrite rule intercepts `/api/*` requests and proxies them to your backend.
-4. All other requests fall back to `/index.html` for SPA routing.
-5. CORS, authentication, and CSRF are handled by the backend and frontend JavaScript—no configuration needed in Vercel.
-
-### Verification
-
-After deployment, verify:
-
-```bash
-# Check the backend is reachable
-curl https://clipforge-backend.onrender.com/api/health
-
-# Check the frontend loads
-curl https://your-project.vercel.app/
-
-# Check the proxy works (via browser or curl with credentials)
-curl -b "sessionid=..." https://your-project.vercel.app/api/auth/me
-```
-
-Configure the Razorpay webhook against the API host, not the Vercel static host:
-
-```text
-https://clipforge-backend.onrender.com/api/billing/webhook/razorpay
-```
-
-## Option D: private production-style deployment with Nginx
-
-Use this after local testing when you want a stable private server. Build the frontend once and serve it from Nginx; keep FastAPI bound to localhost.
-
-### Build the frontend
-
-```bash
-cd frontend
-npm install
-npm run build
-```
-
-The output is `frontend/dist/`. Do not use `npm run dev` for this deployment.
-
-### Run the API
-
-```bash
-cd backend
-source .venv/bin/activate
-PYTHONPATH=. uvicorn app.main:app --host 127.0.0.1 --port 8001 --workers 1
-```
-
-### Example Nginx server block
-
-Replace `/opt/clipforge` with the absolute project path:
-
-```nginx
-server {
-    listen 80;
-    server_name clipforge.local;
-
-    root /opt/clipforge/frontend/dist;
-    client_max_body_size 1000M;
-
-    location /api/ {
-        proxy_pass http://127.0.0.1:8001;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 900s;
-    }
-
-    location /media/ {
-        proxy_pass http://127.0.0.1:8001;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_read_timeout 900s;
-    }
-
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-}
-```
-
-For public HTTPS, add a real TLS certificate and redirect HTTP to HTTPS. Do not expose port 8001 directly.
-
-## Enable Razorpay safely
-
-Keep billing disabled until the application is deployed behind HTTPS. For test mode, set only on the backend host:
-
-```env
-PAYMENT_PROVIDER=razorpay
-RAZORPAY_KEY_ID=rzp_test_...
-RAZORPAY_KEY_SECRET=<server-only>
-RAZORPAY_WEBHOOK_SECRET=<server-only>
-PRO_PRICE_MONTHLY=99
-```
-
-For recurring monthly billing, create the ₹99 monthly plan in the Razorpay Dashboard and set:
-
-```env
-RAZORPAY_PLAN_ID_PRO=plan_...
-RAZORPAY_USE_SUBSCRIPTIONS=true
-```
-
-Configure the Razorpay webhook URL:
-
-```text
-https://your-domain.example/api/billing/webhook/razorpay
-```
-
-Use the webhook secret in `RAZORPAY_WEBHOOK_SECRET`. The backend validates the raw-body HMAC signature, uses `x-razorpay-event-id` for idempotency, checks captured payment state, and activates Pro plan entitlements.
-
-## Before public deployment
-
-The application is local-first, and authentication is enabled by default. Before making it public, add:
-
-- Production review of authentication/authorization on every project, clip, asset, billing-interest, social, and publishing route.
-- Hardened per-user storage/database isolation and migration of legacy ownerless data; do not expose one user's local files to another user.
-- HTTPS, secure cookies, CSRF protection where applicable, and a restricted CORS origin instead of `*`.
-- Upload rate limits, request quotas, a reverse proxy, and monitoring.
-- A durable job queue/worker model rather than relying only on the in-process executor.
-- Backups and a tested restore plan for SQLite and `backend/storage`.
-- Secure secret management for OAuth credentials and `TOKEN_ENCRYPTION_KEY`.
-- Official OAuth redirect URLs for each enabled platform and only the scopes required for the selected action.
-- A real billing provider abstraction with verified webhooks before activating paid Pro entitlements.
-- A clear privacy policy and rights/authorization flow for uploaded and published media.
-
-Do not claim that the current zero-cost build provides unlimited scale, public multi-tenancy, or live paid upgrades.
-
-## Deployment acceptance checklist
-
-Run this before each release:
-
-```bash
-cd backend
-source .venv/bin/activate
-PYTHONPATH=. pytest -q
-python -m compileall -q app
-cd ../frontend
-npm run build
-```
-
-Then verify:
-
-- `GET /api/system/status` reports local processing.
-- `GET /api/privacy` reports Privacy Mode enabled.
-- `GET /api/usage` shows the configured Free daily limit.
-- `GET /api/billing/status` reports `configured: false` in the zero-cost MVP.
-- Free content packs and Pro templates are visibly locked.
-- Free upload, analysis, editing, rendering, and download work with a real test video.
-- Publishing requires Pro, official API/OAuth, rights acknowledgement, and explicit confirmation.
-- The storage cap and upload/duration limits reject oversized inputs cleanly.
-- No payment, cloud AI call, platform scrape, or automatic publication occurs.
+Do not disable authentication or CSRF. Verify cookies and CSRF after login and use readable API errors in the UI.

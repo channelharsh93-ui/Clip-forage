@@ -3,11 +3,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 STORAGE_ROOT = Path(os.getenv("STORAGE_ROOT", str(BACKEND_ROOT / "storage")))
 DB_PATH = Path(os.getenv("DATABASE_PATH", str(STORAGE_ROOT / "viral_clips.sqlite3")))
-
 MAX_VIDEO_DURATION = int(os.getenv("MAX_VIDEO_DURATION", "1800"))
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "1000"))
 MAX_CLIPS = int(os.getenv("MAX_CLIPS", os.getenv("FREE_PLAN_CLIPS", "10")))
@@ -23,13 +21,12 @@ PRIVACY_MODE_DEFAULT = os.getenv("PRIVACY_MODE", "true").lower() not in {"0", "f
 ALLOW_OFFICIAL_APIS = os.getenv("ALLOW_OFFICIAL_APIS", "false").lower() in {"1", "true", "on", "yes"}
 AUTH_REQUIRED = os.getenv("AUTH_REQUIRED", "true").lower() in {"1", "true", "on", "yes"}
 SESSION_COOKIE_NAME = os.getenv("SESSION_COOKIE_NAME", "clipforge_session")
-SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() in {"1", "true", "on", "yes"}
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development").lower()
+SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "true" if ENVIRONMENT in {"production", "prod"} else "false").lower() in {"1", "true", "on", "yes"}
 SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "lax").lower()
-if SESSION_COOKIE_SAMESITE not in {"lax", "strict", "none"}:
-    SESSION_COOKIE_SAMESITE = "lax"
+if SESSION_COOKIE_SAMESITE not in {"lax", "strict", "none"}: SESSION_COOKIE_SAMESITE = "lax"
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://127.0.0.1:5173")
 PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "")
-ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 EMAIL_DELIVERY = os.getenv("EMAIL_DELIVERY", "console")
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
@@ -48,22 +45,8 @@ FREE_PLAN_VIDEOS = int(os.getenv("FREE_PLAN_VIDEOS", "2"))
 MAX_PASSWORD_RESET_HOURS = int(os.getenv("MAX_PASSWORD_RESET_HOURS", "2"))
 TRIAL_DAYS = int(os.getenv("TRIAL_DAYS", "0"))
 ADMIN_EMAILS = {item.strip().lower() for item in os.getenv("ADMIN_EMAILS", "").split(",") if item.strip()}
-
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}
-BLOCKED_URL_HOSTS = {
-    "youtube.com",
-    "www.youtube.com",
-    "youtu.be",
-    "tiktok.com",
-    "www.tiktok.com",
-    "instagram.com",
-    "www.instagram.com",
-    "facebook.com",
-    "www.facebook.com",
-    "x.com",
-    "twitter.com",
-}
-
+BLOCKED_URL_HOSTS = {"youtube.com", "www.youtube.com", "youtu.be", "tiktok.com", "www.tiktok.com", "instagram.com", "www.instagram.com", "facebook.com", "www.facebook.com", "x.com", "twitter.com"}
 
 def ensure_storage() -> None:
     STORAGE_ROOT.mkdir(parents=True, exist_ok=True)
@@ -72,12 +55,10 @@ def ensure_storage() -> None:
     (STORAGE_ROOT / "library" / "sfx").mkdir(parents=True, exist_ok=True)
     (STORAGE_ROOT / "library" / "logos").mkdir(parents=True, exist_ok=True)
 
-
 def project_root(project_id: str) -> Path:
     path = STORAGE_ROOT / "projects" / project_id
     path.mkdir(parents=True, exist_ok=True)
     return path
-
 
 def max_file_size_bytes() -> int:
     return MAX_FILE_SIZE_MB * 1024 * 1024
